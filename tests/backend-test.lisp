@@ -171,7 +171,7 @@
 
 (deftest decode-range-overrun-signals
   ;; BytesValue field 1 claims 3 octets from index 2, but the range ends at
-  ;; 4: cl-protobufs reads on into the next message, so the backend signals.
+  ;; 4: cl-protobufs signals before reading on into the next message.
   (let ((buf (make-array 10 :element-type '(unsigned-byte 8)
                             :initial-contents '(10 3 1 1 2 10 3 7 7 7))))
     (ok (signals (protobuf-protocol:decode-octets buf 'google:bytes-value :start 0 :end 4)
@@ -179,3 +179,33 @@
     (ok (equalp #(1 1 2) (google:bytes-value.value
                           (protobuf-protocol:decode-octets buf 'google:bytes-value
                                                            :start 0 :end 5))))))
+
+(deftest decode-oversized-field-signals
+  ;; egao1980/protobuf-backend-cl-protobufs#9: a field claiming more octets
+  ;; than the buffer holds signals instead of reading past the array.
+  (flet ((buf (&rest octets)
+           (make-array (length octets) :element-type '(unsigned-byte 8)
+                                       :initial-contents octets)))
+    ;; BytesValue claims 200 octets; 3 are present.
+    (ok (signals (protobuf-protocol:decode-octets (buf 10 200 1 1 2) 'google:bytes-value)
+                 'protobuf-protocol:protobuf-decode-error))
+    ;; StringValue claims 5 octets; 2 are present.
+    (ok (signals (protobuf-protocol:decode-octets (buf 10 5 97 98) 'google:string-value)
+                 'protobuf-protocol:protobuf-decode-error))
+    ;; Int64Value with a truncated varint.
+    (ok (signals (protobuf-protocol:decode-octets (buf 8 #x80 #x80) 'google:int64-value)
+                 'protobuf-protocol:protobuf-decode-error))
+    ;; DoubleValue with 3 of its 8 octets.
+    (ok (signals (protobuf-protocol:decode-octets (buf 9 1 2 3) 'google:double-value)
+                 'protobuf-protocol:protobuf-decode-error))
+    ;; The same truncation from an adjustable body, as an HTTP/2 body is.
+    (let ((adj (make-array 5 :element-type '(unsigned-byte 8)
+                             :adjustable t :fill-pointer 5
+                             :initial-contents '(10 200 1 1 2))))
+      (ok (signals (protobuf-protocol:decode-octets adj 'google:bytes-value)
+                   'protobuf-protocol:protobuf-decode-error)))
+    ;; The error names the cause.
+    (let ((c (handler-case
+                 (protobuf-protocol:decode-octets (buf 10 200 1 1 2) 'google:bytes-value)
+               (protobuf-protocol:protobuf-decode-error (e) e))))
+      (ok (search "Truncated" (protobuf-protocol:protobuf-error-message c))))))
