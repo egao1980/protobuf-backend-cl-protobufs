@@ -62,17 +62,13 @@
           ((vector (unsigned-byte 8))
            (multiple-value-bind (buffer start end)
                (%simple-octets source start (or end (length source)))
-             (multiple-value-bind (message index)
-                 (cl-protobufs:deserialize-from-bytes type buffer start end)
-               ;; cl-protobufs decodes with bounds checks off: a field length
-               ;; past END reads on (into the next frame of a body). Its final
-               ;; index shows it.
-               (when (and (integerp index) (> index end))
-                 (error 'protobuf-protocol:protobuf-decode-error
-                        :message (format nil "~S overruns its octets: ended at ~D, past ~D"
-                                         type index end)))
-               message))))
+             ;; cl-protobufs >= 2.0.3 bounds every field by END and signals
+             ;; CL-PROTOBUFS:DECODE-ERROR before reading past it.
+             (values (cl-protobufs:deserialize-from-bytes type buffer start end)))))
       (protobuf-protocol:protobuf-error (e) (error e))
+      (cl-protobufs:decode-error (e)
+        (error 'protobuf-protocol:protobuf-decode-error
+               :message (format nil "~S: ~A" type e)))
       (error (e)
         (error 'protobuf-protocol:protobuf-decode-error
                :message (format nil "~A" e))))))
