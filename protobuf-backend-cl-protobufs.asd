@@ -1,9 +1,9 @@
 (defsystem "protobuf-backend-cl-protobufs"
-  :version "0.2.0"
+  :version "0.3.0"
   :description "egao1980/cl-protobufs backend for protobuf-protocol"
   :author "egao1980"
   :license "MIT"
-  :depends-on ((:version "protobuf-protocol" "0.2.0") "uiop" "cl-protobufs")
+  :depends-on ((:version "protobuf-protocol" "0.3.0") "uiop" "cl-protobufs")
   :properties (:cl-repo (:ci (:with ("dissect"))))
   :serial t
   :pathname "src"

@@ -30,14 +30,48 @@
       (error 'protobuf-protocol:protobuf-encode-error
              :message (format nil "~A" e)))))
 
+(defun %simple-octets (octets start end)
+  "OCTETS[START, END) as (values simple-octets start end) without copying when
+   possible. cl-protobufs declares its buffer a SIMPLE-ARRAY, but an HTTP/2
+   body is adjustable with a fill pointer. Displaced vectors are followed to
+   their target. SBCL reaches the storage of a non-displaced adjustable
+   vector (ARRAY-STORAGE-VECTOR); other Lisps copy the range."
+  (loop
+    (when (typep octets '(simple-array (unsigned-byte 8) (*)))
+      (return (values octets start end)))
+    (multiple-value-bind (target offset) (array-displacement octets)
+      (cond
+        (target
+         (setf octets target
+               start (+ start offset)
+               end (+ end offset)))
+        (t
+         #+sbcl (return (values (sb-ext:array-storage-vector octets) start end))
+         #-sbcl (return (values (subseq octets start end) 0 (- end start))))))))
+
+(defmethod protobuf-protocol:backend-decodes-octet-ranges-p ((backend cl-protobufs-backend))
+  t)
+
 (defmethod protobuf-protocol:backend-decode-message ((backend cl-protobufs-backend)
-                                                     source message-class &key)
+                                                     source message-class
+                                                     &key (start 0) end)
   (let ((type (%message-type message-class)))
     (handler-case
         (etypecase source
           (stream (cl-protobufs:deserialize-from-stream type source))
           ((vector (unsigned-byte 8))
-           (cl-protobufs:deserialize-from-bytes type source)))
+           (multiple-value-bind (buffer start end)
+               (%simple-octets source start (or end (length source)))
+             (multiple-value-bind (message index)
+                 (cl-protobufs:deserialize-from-bytes type buffer start end)
+               ;; cl-protobufs decodes with bounds checks off: a field length
+               ;; past END reads on (into the next frame of a body). Its final
+               ;; index shows it.
+               (when (and (integerp index) (> index end))
+                 (error 'protobuf-protocol:protobuf-decode-error
+                        :message (format nil "~S overruns its octets: ended at ~D, past ~D"
+                                         type index end)))
+               message))))
       (protobuf-protocol:protobuf-error (e) (error e))
       (error (e)
         (error 'protobuf-protocol:protobuf-decode-error
