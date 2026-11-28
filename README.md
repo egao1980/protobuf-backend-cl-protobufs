@@ -17,6 +17,12 @@ and `:wkt`. `:wkt` is JSON-shaped Lisp as `google.protobuf.Value`
 prefix as `:protobuf`. `load-schema` loads generated `.lisp` / ASDF systems —
 it does not run protoc.
 
+`decode-octets octets class :start s :end e` decodes `octets[s, e)` in place
+(`deserialize-from-bytes` with bounds). A non-simple octet vector, such as an
+HTTP/2 body with a fill pointer, works too: on SBCL its storage vector is read
+directly, displaced vectors are followed to their target, and other Lisps
+copy the range.
+
 Load **egao1980/cl-protobufs from GHCR via cl-repo**. WKT Lisp is vendored in
 the source layer (`2.0-rc2+`) — no `protoc` at load. Unix overlays still ship
 `protoc` + `protoc-gen-cl-pb` for compiling user `.proto` files.

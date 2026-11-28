@@ -106,3 +106,76 @@
       (with-open-file (in path :direction :input :element-type '(unsigned-byte 8))
         (let ((back (protobuf-protocol:decode-message in 'google:string-value)))
           (ok (equal "file" (google:string-value.value back))))))))
+
+;;; Octet ranges (grpc-backend-http2#12): messages decoded in place from one
+;;; larger body, which may be adjustable with a fill pointer (an HTTP/2 body).
+
+(defun %body-of (&rest messages)
+  "MESSAGES' encodings back to back, each preceded by a 3-octet junk prefix,
+   in an adjustable octet vector with a fill pointer. Returns (values body
+   ranges)."
+  (let ((body (make-array 8 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0))
+        (ranges '()))
+    (dolist (m messages)
+      (dotimes (i 3) (vector-push-extend #xff body))
+      (let ((start (fill-pointer body)))
+        (loop for b across (protobuf-protocol:encode-to-octets m)
+              do (vector-push-extend b body))
+        (push (cons start (fill-pointer body)) ranges)))
+    (values body (nreverse ranges))))
+
+(deftest decodes-octet-ranges
+  (ok (protobuf-protocol:backend-decodes-octet-ranges-p protobuf-protocol:*protobuf-backend*)))
+
+(deftest decode-range-from-adjustable-body
+  (multiple-value-bind (body ranges)
+      (%body-of (google:make-string-value :value "first")
+                (google:make-string-value :value "second")
+                (google:make-bytes-value :value (make-array 300 :element-type '(unsigned-byte 8)
+                                                                :initial-element 7)))
+    (ok (not (typep body 'simple-array)))
+    (destructuring-bind ((s1 . e1) (s2 . e2) (s3 . e3)) ranges
+      (ok (equal "first" (google:string-value.value
+                          (protobuf-protocol:decode-octets body 'google:string-value
+                                                           :start s1 :end e1))))
+      (ok (equal "second" (google:string-value.value
+                           (protobuf-protocol:decode-octets body 'google:string-value
+                                                            :start s2 :end e2))))
+      (let ((v (google:bytes-value.value
+                (protobuf-protocol:decode-octets body 'google:bytes-value :start s3 :end e3))))
+        (ok (= 300 (length v)))
+        (ok (every (lambda (b) (= b 7)) v))))))
+
+(deftest decode-whole-adjustable-vector
+  ;; Before 0.3.0 a non-simple octet vector reached cl-protobufs, which declares
+  ;; its buffer a SIMPLE-ARRAY.
+  (let* ((octets (protobuf-protocol:encode-to-octets (google:make-string-value :value "adj")))
+         (adj (make-array (length octets) :element-type '(unsigned-byte 8)
+                                          :adjustable t :fill-pointer (length octets))))
+    (replace adj octets)
+    (ok (equal "adj" (google:string-value.value
+                      (protobuf-protocol:decode-octets adj 'google:string-value))))))
+
+(deftest decode-range-from-displaced-vector
+  (multiple-value-bind (body ranges)
+      (%body-of (google:make-string-value :value "a") (google:make-string-value :value "bee"))
+    (let* ((base (coerce body '(simple-array (unsigned-byte 8) (*))))
+           (shifted (make-array (- (length base) 2) :element-type '(unsigned-byte 8)
+                                                    :displaced-to base
+                                                    :displaced-index-offset 2))
+           (r (second ranges)))
+      (ok (equal "bee" (google:string-value.value
+                        (protobuf-protocol:decode-octets shifted 'google:string-value
+                                                         :start (- (car r) 2)
+                                                         :end (- (cdr r) 2))))))))
+
+(deftest decode-range-overrun-signals
+  ;; BytesValue field 1 claims 3 octets from index 2, but the range ends at
+  ;; 4: cl-protobufs reads on into the next message, so the backend signals.
+  (let ((buf (make-array 10 :element-type '(unsigned-byte 8)
+                            :initial-contents '(10 3 1 1 2 10 3 7 7 7))))
+    (ok (signals (protobuf-protocol:decode-octets buf 'google:bytes-value :start 0 :end 4)
+                 'protobuf-protocol:protobuf-decode-error))
+    (ok (equalp #(1 1 2) (google:bytes-value.value
+                          (protobuf-protocol:decode-octets buf 'google:bytes-value
+                                                           :start 0 :end 5))))))
