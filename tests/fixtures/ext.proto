@@ -1,0 +1,40 @@
+syntax = "proto2";
+package ext;
+
+import "legacy.proto";
+
+// file-level extensions of legacy.Order (extensions 100 to max)
+extend legacy.Order {
+  optional string coupon = 100;
+  repeated int32 tags = 101 [packed = true];
+  optional Tier tier = 103 [default = TIER_GOLD];
+  optional double rate = 104 [default = 0.5];
+}
+
+enum Tier { TIER_BASIC = 1; TIER_GOLD = 2; }
+
+message Promo {
+  // extension declared inside a message
+  extend legacy.Order {
+    optional Promo promo = 102;
+  }
+  optional int32 pct = 1;
+}
+
+service Shop {
+  rpc Buy (legacy.Order) returns (Promo);
+  rpc Watch (Promo) returns (stream legacy.Order) {
+    option deprecated = true;
+  }
+  rpc Upload (stream Promo) returns (Promo) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// proto2 oneof member with a default (its slot has no initfunction)
+message Pick {
+  oneof x {
+    int32 level = 7 [default = 7];
+    string other = 8;
+  }
+}

@@ -25,8 +25,8 @@ generated `.lisp` / ASDF systems. It never runs protoc.
 (protobuf-protocol:encode-message (cl-protobufs.wire.v1:make-doc :title "x"))
 ```
 
-- [schema-protocol-proto](https://github.com/egao1980/schema-protocol-proto) parses the file and its imports; this backend evaluates the same `define-schema` / `define-enum` / `define-message` / `define-map` / `define-oneof` forms the protoc plugin writes. Names follow the plugin: package `CL-PROTOBUFS.<PROTO.PACKAGE>`, `Place.LatLng` → `PLACE.LAT-LNG`, `lat_e7` → `LAT-E7`, `COLOR_RED` → `:COLOR-RED`; constructors and accessors as generated code (`make-doc`, `doc.title`, `doc.counts-gethash`).
-- Covered: all scalars, enums (proto2 defaults), nested types, repeated (packed or not), maps, oneofs, proto2 groups and defaults, extension ranges, imports, well-known types. Not yet: `extend` fields and services.
+- [schema-protocol-proto](https://github.com/egao1980/schema-protocol-proto) parses the file and its imports; this backend evaluates the same `define-schema` / `define-enum` / `define-message` / `define-map` / `define-oneof` / `define-extend` / `define-service` forms the protoc plugin writes. Names follow the plugin: package `CL-PROTOBUFS.<PROTO.PACKAGE>`, `Place.LatLng` → `PLACE.LAT-LNG`, `lat_e7` → `LAT-E7`, `COLOR_RED` → `:COLOR-RED`; constructors and accessors as generated code (`make-doc`, `doc.title`, `doc.counts-gethash`).
+- Covered: all scalars, enums (proto2 defaults), nested types, repeated (packed or not), maps, oneofs, proto2 groups and defaults, extension ranges, imports, well-known types, `extend` fields (file level or inside a message; `define-extend`, values via `cl-protobufs:get-extension` / `set-extension`) and services (`define-service`: streaming flags, standard method options, client stubs in `CL-PROTOBUFS.<PKG>-RPC`).
 - Tests compare with Python protobuf (`tools/wire_golden.py` writes the golden bytes).
 - Reloading a changed `.proto` redefines message structures: the error offers the Lisp's restart (`continue` on SBCL).
 - cl-protobufs writes oneof members after the other fields (valid wire; Python writes field-number order).

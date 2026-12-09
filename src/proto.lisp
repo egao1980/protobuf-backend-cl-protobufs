@@ -2,11 +2,11 @@
 
 ;;; .proto files parsed by schema-protocol-proto → cl-protobufs messages.
 ;;; We build the forms cl-protobufs' protoc plugin generates (define-schema,
-;;; define-enum, define-message, define-map, define-oneof) from the :proto
-;;; annotations, and evaluate them. Packages follow the plugin:
-;;; proto package geo.v1 → CL-PROTOBUFS.GEO.V1, message Place.LatLng →
-;;; PLACE.LAT-LNG, field lat_e7 → LAT-E7, enum value COLOR_RED → :COLOR-RED.
-;;; Not yet: extend blocks and services (fields and messages are complete).
+;;; define-enum, define-message, define-map, define-oneof, define-extend,
+;;; define-service) from the :proto annotations, and evaluate them. Packages
+;;; follow the plugin: proto package geo.v1 → CL-PROTOBUFS.GEO.V1, message
+;;; Place.LatLng → PLACE.LAT-LNG, field lat_e7 → LAT-E7, enum value
+;;; COLOR_RED → :COLOR-RED.
 
 (defun %pi (name)
   (or (find-symbol name '#:cl-protobufs.implementation)
@@ -71,15 +71,19 @@ float → float, bool → boolean, string, bytes → byte-vector, rest by name).
                      (t (first (first (getf (schema-protocol-proto:proto-enum-info sym) :values)))))))
     (schema-protocol:enum-canonical sym name)))
 
-(defun %slot-default (slot f)
-  "Value of proto2 [default = …] as cl-protobufs wants it, or NIL."
-  (when (%option f "default")
-    (let ((v (funcall (closer-mop:slot-definition-initfunction slot))))
-      (if (equal (getf f :scalar) "float") (coerce v 'single-float) v))))
+(defun %option-default (f)
+  "Value of proto2 [default = …] in facts F as cl-protobufs wants it, or NIL.
+Taken from the option itself (oneof member and extension slots have no
+initfunction), converted as schema-protocol-proto does for slot initforms."
+  (let ((default (%option f "default")))
+    (when default
+      (let ((value (schema-protocol-proto::%default-value default f)))
+        (if (equal (getf f :scalar) "float") (coerce value 'single-float) value)))))
 
-(defun %field-spec (slot f syntax package)
-  (let* ((name (intern (symbol-name (closer-mop:slot-definition-name slot)) package))
-         (label (getf f :label))
+(defun %field-spec (name f syntax default)
+  "Field spec for NAME (a symbol) from proto facts F; DEFAULT is the
+proto2 default value, if any."
+  (let* ((label (getf f :label))
          (json (or (%option f "json_name") (schema-protocol-proto:proto-json-name (getf f :name))))
          (kind (cond ((getf f :group) :group)
                      ((or (getf f :message) (getf f :well-known)) :message)
@@ -96,13 +100,17 @@ float → float, bool → boolean, string, bytes → byte-vector, rest by name).
                           :explicit)
                          (t :implicit))))
     `(,name :index ,(getf f :number) :type ,type :kind ,kind
-            :label ,(case label (:repeated '(:repeated :list)) (:required '(:required)) (t '(:optional)))
-            :field-presence ,presence :json-name ,json
-            ,@(when (getf f :packed) '(:packed t))
-            ,@(cond ((and (eq kind :enum) (not (eq label :repeated)))
-                     `(:default ,(%enum-default (getf f :enum) (%option f "default"))))
-                    ((and (eq kind :scalar) (%option f "default"))
-                     `(:default ,(%slot-default slot f)))))))
+      :label ,(case label (:repeated '(:repeated :list)) (:required '(:required)) (t '(:optional)))
+      :field-presence ,presence :json-name ,json
+      ,@(when (getf f :packed) '(:packed t))
+      ,@(cond ((and (eq kind :enum) (not (eq label :repeated)))
+               `(:default ,(%enum-default (getf f :enum) (%option f "default"))))
+              ((and (eq kind :scalar) (%option f "default"))
+               `(:default ,default))))))
+
+(defun %slot-spec (slot f syntax package)
+  (%field-spec (intern (symbol-name (closer-mop:slot-definition-name slot)) package) f syntax
+               (%option-default f)))
 
 (defun %map-spec (slot f package)
   (let* ((m (getf f :map))
@@ -159,7 +167,7 @@ float → float, bool → boolean, string, bytes → byte-vector, rest by name).
              (oneof (getf f :oneof)))
         (cond
           ((getf f :map) (push (%map-spec slot f package) body))
-          ((null oneof) (push (%field-spec slot f syntax package) body))
+          ((null oneof) (push (%slot-spec slot f syntax package) body))
           ((member oneof done-oneofs :test #'string=))
           (t
            (push oneof done-oneofs)
@@ -168,9 +176,47 @@ float → float, bool → boolean, string, bytes → byte-vector, rest by name).
                    ,@(loop for s in slots
                            for g = (schema-protocol:slot-annotation s :proto)
                            when (equal (getf g :oneof) oneof)
-                             collect (%field-spec s g syntax package)))
+                             collect (%slot-spec s g syntax package)))
                  body)))))
     `(,(%pi "DEFINE-MESSAGE") ,(%type-symbol full) () ,@(nreverse body))))
+
+(defun %extend-forms (ext package)
+  "One define-extend per field of extend block EXT, as the plugin writes.
+Extensions always have presence, whatever the file's syntax."
+  (let ((extendee (%type-symbol (getf ext :extendee))))
+    (loop for f in (getf ext :fields)
+          collect `(,(%pi "DEFINE-EXTEND") ,extendee ()
+                    ,(%field-spec (intern (schema-protocol-proto:proto-lisp-name (getf f :name)) package)
+                                  f "proto2" (%option-default f))))))
+
+(defun %option-value (value)
+  "Parsed option VALUE as the plugin prints it: true → T, enum names → keywords."
+  (cond ((eq value :true) t)
+        ((eq value :false) nil)
+        ((and (consp value) (eq (first value) :ident))
+         (intern (schema-protocol-proto:proto-lisp-name (second value)) :keyword))
+        (t value)))
+
+(defun %service-form (svc package file)
+  "define-service for parsed service SVC. Types carry their full proto name;
+method options are the standard ones (custom options are skipped, as the
+plugin does)."
+  (flet ((rpc-type (full stream)
+           `(,(%type-symbol full) :name ,full ,@(when stream '(:stream t))))
+         (lisp-sym (name)
+           (intern (schema-protocol-proto:proto-lisp-name name) package)))
+    `(,(%pi "DEFINE-SERVICE") ,(lisp-sym (getf svc :name))
+      (:source-location ,(pathname file) :name ,(getf svc :name))
+      ,@(loop for m in (getf svc :methods)
+              for options = (loop for (name . value) in (getf m :options)
+                                  unless (find #\( name)
+                                    append (list name (%option-value value)))
+              collect `(,(lisp-sym (getf m :name))
+                        (,(rpc-type (getf m :input) (getf m :input-stream))
+                         ,(intern "=>" package)
+                         ,(rpc-type (getf m :output) (getf m :output-stream)))
+                        :name ,(getf m :name)
+                        ,@(when options `(:options ,options)))))))
 
 (defun %import-name (import)
   "IMPORT as cl-protobufs knows it: its well-known types are registered by
@@ -181,8 +227,9 @@ file name alone (#P\"timestamp.proto\" for google/protobuf/timestamp.proto)."
           (t import))))
 
 (defun define-proto-file (name)
-  "Define cl-protobufs messages for parsed .proto file NAME (see
-schema-protocol-proto:find-proto-file). Returns the message type symbols."
+  "Define cl-protobufs messages, extensions and services for parsed .proto
+file NAME (see schema-protocol-proto:find-proto-file). Returns the message
+type symbols."
   (let* ((file (or (schema-protocol-proto:find-proto-file name)
                    (error 'protobuf-protocol:protobuf-schema-error
                           :message (format nil "~a was not parsed" name))))
@@ -197,6 +244,18 @@ schema-protocol-proto:find-proto-file). Returns the message type symbols."
       (push (%enum-form (schema-protocol-proto:find-proto-class full)) forms))
     (dolist (full (getf file :messages))
       (push (%message-form (schema-protocol-proto:find-proto-class full) types syntax package) forms))
+    ;; Extensions after every message: the plugin nests a message's extend
+    ;; blocks in its define-message, but define-extend needs the extendee
+    ;; defined when it expands, so top level works for any order in the file.
+    (dolist (entry types)
+      (when (eq (car entry) :message)
+        (dolist (ext (schema-protocol:schema-annotation
+                      (schema-protocol-proto:find-proto-class (cdr entry)) :proto :extends))
+          (dolist (form (%extend-forms ext package)) (push form forms)))))
+    (dolist (ext (getf file :extends))
+      (dolist (form (%extend-forms ext package)) (push form forms)))
+    (dolist (svc (getf file :services))
+      (push (%service-form svc package name) forms))
     (dolist (entry types)
       (when (eq (car entry) :message) (push (%type-symbol (cdr entry)) defined)))
     (let ((*package* package))
