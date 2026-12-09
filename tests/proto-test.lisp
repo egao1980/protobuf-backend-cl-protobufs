@@ -22,14 +22,14 @@
       (setf (aref v i) (parse-integer s :start (* 2 i) :end (+ 2 (* 2 i)) :radix 16)))))
 
 (defun %load-protos ()
-  "Load both fixtures; a reload of an unchanged schema takes CONTINUE."
+  "Load the fixtures; a reload of an unchanged schema takes CONTINUE."
   (let ((protobuf-protocol:*protobuf-backend* (protobuf-backend-cl-protobufs:make-cl-protobufs-backend)))
     (handler-bind ((protobuf-protocol:protobuf-schema-error
                      (lambda (e)
                        (declare (ignore e))
                        (let ((r (find-restart 'continue))) (when r (invoke-restart r))))))
-      (list (protobuf-protocol:load-schema (merge-pathnames "wire.proto" *proto-dir*))
-            (protobuf-protocol:load-schema (merge-pathnames "legacy.proto" *proto-dir*))))))
+      (mapcar (lambda (name) (protobuf-protocol:load-schema (merge-pathnames name *proto-dir*)))
+              '("wire.proto" "legacy.proto" "ext.proto")))))
 
 (defun %s (package name)
   (or (find-symbol name package) (error "no ~a in ~a" name package)))
@@ -68,12 +68,14 @@
                                      :extra (%make "CL-PROTOBUFS.LEGACY" "ORDER.EXTRA" :gift t)))
 
 (deftest load-proto-defines-messages
-  (destructuring-bind (wire legacy) (%load-protos)
+  (destructuring-bind (wire legacy ext) (%load-protos)
     (ok (equal '("TAG" "SCALARS" "DOC" "DOC.LINE") (mapcar #'symbol-name wire))
         "imports first, nested types included")
     (ok (equal '("CL-PROTOBUFS.COMMON" "CL-PROTOBUFS.WIRE.V1" "CL-PROTOBUFS.WIRE.V1" "CL-PROTOBUFS.WIRE.V1")
                (mapcar (lambda (s) (package-name (symbol-package s))) wire)))
-    (ok (equal '("ORDER" "ORDER.EXTRA") (mapcar #'symbol-name legacy)))))
+    (ok (equal '("ORDER" "ORDER.EXTRA") (mapcar #'symbol-name legacy)))
+    (ok (equal '("ORDER" "ORDER.EXTRA" "PROMO") (mapcar #'symbol-name ext))
+        "ext.proto: its import, then Promo")))
 
 (deftest wire-matches-python
   (%load-protos)
@@ -96,6 +98,55 @@
     (ok (equal "n/a" (funcall (%s "CL-PROTOBUFS.LEGACY" "ORDER.NOTE") o)))
     (ok (eql 1.5d0 (funcall (%s "CL-PROTOBUFS.LEGACY" "ORDER.PRICE") o)))
     (ok (eq :status-shipped (funcall (%s "CL-PROTOBUFS.LEGACY" "ORDER.STATUS") o)))))
+
+(defun %order-ext ()
+  (let* ((e "CL-PROTOBUFS.EXT")
+         (o (%make "CL-PROTOBUFS.LEGACY" "ORDER" :id 5)))
+    (cl-protobufs:set-extension o (%s e "COUPON") "SAVE")
+    (cl-protobufs:set-extension o (%s e "TAGS") '(1 2 300))
+    (cl-protobufs:set-extension o (%s e "TIER") :tier-basic)
+    (cl-protobufs:set-extension o (%s e "PROMO") (%make e "PROMO" :pct 10))
+    o))
+
+(deftest extensions-match-python
+  (%load-protos)
+  (let* ((e "CL-PROTOBUFS.EXT")
+         (ours (%order-ext))
+         (decoded (protobuf-protocol:decode-message (%unhex (%golden-wire "order-ext"))
+                                                    (%s "CL-PROTOBUFS.LEGACY" "ORDER"))))
+    (testing "Python's bytes decode to the same extension values"
+      (ok (equal "SAVE" (cl-protobufs:get-extension decoded (%s e "COUPON"))))
+      (ok (equal '(1 2 300) (cl-protobufs:get-extension decoded (%s e "TAGS"))))
+      (ok (eq :tier-basic (cl-protobufs:get-extension decoded (%s e "TIER"))))
+      (ok (eql 10 (funcall (%s e "PROMO.PCT") (cl-protobufs:get-extension decoded (%s e "PROMO")))))
+      (ok (cl-protobufs:has-extension decoded (%s e "PROMO")))
+      (ok (not (cl-protobufs:has-extension decoded (%s e "RATE")))))
+    (ok (equal (%hex (protobuf-protocol:encode-message decoded))
+               (%hex (protobuf-protocol:encode-message ours)))
+        "and encode back to our bytes (Python orders extensions differently)")
+    (testing "extension defaults"
+      (let ((o (%make "CL-PROTOBUFS.LEGACY" "ORDER" :id 1)))
+        (ok (eq :tier-gold (cl-protobufs:get-extension o (%s e "TIER"))))
+        (ok (eql 0.5d0 (cl-protobufs:get-extension o (%s e "RATE"))))))))
+
+(deftest service-descriptor
+  (%load-protos)
+  (let* ((e "CL-PROTOBUFS.EXT")
+         (svc (cl-protobufs:find-service-descriptor (%s e "SHOP")))
+         (methods (and svc (cl-protobufs:proto-methods svc))))
+    (ok svc)
+    (ok (equal "Shop" (cl-protobufs:proto-name svc)))
+    (ok (equal '("Buy" "Watch" "Upload") (mapcar #'cl-protobufs:proto-name methods)))
+    (ok (equal (list (%s "CL-PROTOBUFS.LEGACY" "ORDER") (%s e "PROMO") (%s e "PROMO"))
+               (mapcar #'cl-protobufs:proto-input-type methods)))
+    (ok (equal (list (%s e "PROMO") (%s "CL-PROTOBUFS.LEGACY" "ORDER") (%s e "PROMO"))
+               (mapcar #'cl-protobufs:proto-output-type methods)))
+    (ok (equal '("legacy.Order" "ext.Promo" "ext.Promo") (mapcar #'cl-protobufs:proto-input-name methods)))
+    (ok (equal '(nil nil t) (mapcar #'cl-protobufs:proto-input-streaming-p methods)) "client streaming")
+    (ok (equal '(nil t nil) (mapcar #'cl-protobufs:proto-output-streaming-p methods)) "server streaming")
+    (ok (eq t (cl-protobufs:find-option (second methods) "deprecated")))
+    (ok (eq :no-side-effects (cl-protobufs:find-option (third methods) "idempotency_level")))
+    (ok (fboundp (%s "CL-PROTOBUFS.EXT-RPC" "CALL-BUY")) "client stub")))
 
 (deftest load-proto-errors
   (let ((protobuf-protocol:*protobuf-backend* (protobuf-backend-cl-protobufs:make-cl-protobufs-backend)))

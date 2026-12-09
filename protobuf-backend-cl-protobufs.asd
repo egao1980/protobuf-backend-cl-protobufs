@@ -1,5 +1,5 @@
 (defsystem "protobuf-backend-cl-protobufs"
-  :version "0.4.0"
+  :version "0.4.1"
   :description "egao1980/cl-protobufs backend for protobuf-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
