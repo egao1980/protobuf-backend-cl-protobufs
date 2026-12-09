@@ -47,9 +47,10 @@
  (:system "schema-protocol" :version "0.3.1" :index-digest
   "sha256:06e379aa144c20e72923d94821f680382e231647db89141321cd2c19f87f84d4"
   :registry "https://ghcr.io")
- (:system "schema-protocol-proto" :version "0.4.1" :index-digest
-  "sha256:5ef590256ac4834497a0050c89b040de295e8bbe9326ebc81f824d21681ab31f"
-  :registry "https://ghcr.io")
+ (:system "schema-protocol-proto" :version "0.4.2" :index-digest
+  "sha256:3f5a692ee39467d306e899b89cc5af0f564cbd370fcf1cfcb67894c621d98eee"
+  :registry "https://ghcr.io" :source-digest
+  "sha256:98eaebeeb14c1beb2712e2d667c453ff102e72a176abd646dc9d89bd3e576edb")
  (:system "serdes-protocol" :version "0.3.0" :index-digest
   "sha256:fa8f6c3ce42dd93035f2a25fa65586d03f8bac5662273c50ea5c3052d318e94e"
   :registry "https://ghcr.io" :source-digest
@@ -69,4 +70,4 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("protobuf-backend-cl-protobufs.asd"
-   "sha256:a6dc5240b0124bbd8523445664b81ae42d9744ad41c50427bea6be719a8c8453")))
+   "sha256:57f1d1f3b8d4d84e45ec1a28b893f82f9483345fb1c3ff358cbab244fca917d3")))

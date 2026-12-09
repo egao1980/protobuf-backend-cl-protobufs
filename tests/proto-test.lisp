@@ -74,8 +74,8 @@
     (ok (equal '("CL-PROTOBUFS.COMMON" "CL-PROTOBUFS.WIRE.V1" "CL-PROTOBUFS.WIRE.V1" "CL-PROTOBUFS.WIRE.V1")
                (mapcar (lambda (s) (package-name (symbol-package s))) wire)))
     (ok (equal '("ORDER" "ORDER.EXTRA") (mapcar #'symbol-name legacy)))
-    (ok (equal '("ORDER" "ORDER.EXTRA" "PROMO") (mapcar #'symbol-name ext))
-        "ext.proto: its import, then Promo")))
+    (ok (equal '("ORDER" "ORDER.EXTRA" "PROMO" "PICK") (mapcar #'symbol-name ext))
+        "ext.proto: its import, then its messages")))
 
 (deftest wire-matches-python
   (%load-protos)
@@ -98,6 +98,15 @@
     (ok (equal "n/a" (funcall (%s "CL-PROTOBUFS.LEGACY" "ORDER.NOTE") o)))
     (ok (eql 1.5d0 (funcall (%s "CL-PROTOBUFS.LEGACY" "ORDER.PRICE") o)))
     (ok (eq :status-shipped (funcall (%s "CL-PROTOBUFS.LEGACY" "ORDER.STATUS") o)))))
+
+(deftest proto2-oneof-default
+  (%load-protos)
+  (let* ((desc (cl-protobufs:find-message-descriptor (%s "CL-PROTOBUFS.EXT" "PICK")))
+         (oneof (first (cl-protobufs:proto-oneofs desc)))
+         (level (find "level" (cl-protobufs:oneof-descriptor-fields oneof)
+                      :key #'cl-protobufs:proto-name :test #'string=)))
+    (ok level "oneof member with [default = 7] loads")
+    (ok (eql 7 (cl-protobufs:proto-default level)) "its cl-protobufs default is 7")))
 
 (defun %order-ext ()
   (let* ((e "CL-PROTOBUFS.EXT")

@@ -30,3 +30,11 @@ service Shop {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 }
+
+// proto2 oneof member with a default (its slot has no initfunction)
+message Pick {
+  oneof x {
+    int32 level = 7 [default = 7];
+    string other = 8;
+  }
+}

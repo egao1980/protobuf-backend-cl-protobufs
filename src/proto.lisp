@@ -71,10 +71,14 @@ float → float, bool → boolean, string, bytes → byte-vector, rest by name).
                      (t (first (first (getf (schema-protocol-proto:proto-enum-info sym) :values)))))))
     (schema-protocol:enum-canonical sym name)))
 
-(defun %default (f value)
-  "VALUE of proto2 [default = …] as cl-protobufs wants it, or NIL."
-  (when (%option f "default")
-    (if (equal (getf f :scalar) "float") (coerce value 'single-float) value)))
+(defun %option-default (f)
+  "Value of proto2 [default = …] in facts F as cl-protobufs wants it, or NIL.
+Taken from the option itself (oneof member and extension slots have no
+initfunction), converted as schema-protocol-proto does for slot initforms."
+  (let ((default (%option f "default")))
+    (when default
+      (let ((value (schema-protocol-proto::%default-value default f)))
+        (if (equal (getf f :scalar) "float") (coerce value 'single-float) value)))))
 
 (defun %field-spec (name f syntax default)
   "Field spec for NAME (a symbol) from proto facts F; DEFAULT is the
@@ -106,8 +110,7 @@ proto2 default value, if any."
 
 (defun %slot-spec (slot f syntax package)
   (%field-spec (intern (symbol-name (closer-mop:slot-definition-name slot)) package) f syntax
-               (when (%option f "default")
-                 (%default f (funcall (closer-mop:slot-definition-initfunction slot))))))
+               (%option-default f)))
 
 (defun %map-spec (slot f package)
   (let* ((m (getf f :map))
@@ -182,13 +185,9 @@ proto2 default value, if any."
 Extensions always have presence, whatever the file's syntax."
   (let ((extendee (%type-symbol (getf ext :extendee))))
     (loop for f in (getf ext :fields)
-          for default = (%option f "default")
           collect `(,(%pi "DEFINE-EXTEND") ,extendee ()
                     ,(%field-spec (intern (schema-protocol-proto:proto-lisp-name (getf f :name)) package)
-                                  f "proto2"
-                                  ;; parsed option → Lisp value, as for message slots
-                                  (and default
-                                       (%default f (schema-protocol-proto::%default-value default f))))))))
+                                  f "proto2" (%option-default f))))))
 
 (defun %option-value (value)
   "Parsed option VALUE as the plugin prints it: true → T, enum names → keywords."

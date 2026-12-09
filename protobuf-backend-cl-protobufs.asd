@@ -3,7 +3,7 @@
   :description "egao1980/cl-protobufs backend for protobuf-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "protobuf-protocol" "0.4.1") (:version "schema-protocol-proto" "0.4.1")
+  :depends-on ((:version "protobuf-protocol" "0.4.1") (:version "schema-protocol-proto" "0.4.2")
                "closer-mop" "uiop" (:version "cl-protobufs" "2.0.4"))
   :properties (:cl-repo (:ci (:with ("dissect"))))
   :serial t
