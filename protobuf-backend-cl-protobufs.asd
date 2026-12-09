@@ -1,15 +1,17 @@
 (defsystem "protobuf-backend-cl-protobufs"
-  :version "0.3.1"
+  :version "0.4.0"
   :description "egao1980/cl-protobufs backend for protobuf-protocol"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "protobuf-protocol" "0.3.0") "uiop" (:version "cl-protobufs" "2.0.3"))
+  :depends-on ((:version "protobuf-protocol" "0.4.1") (:version "schema-protocol-proto" "0.4.1")
+               "closer-mop" "uiop" (:version "cl-protobufs" "2.0.4"))
   :properties (:cl-repo (:ci (:with ("dissect"))))
   :serial t
   :pathname "src"
   :components ((:file "package")
                (:file "backend")
-               (:file "wkt"))
+               (:file "wkt")
+               (:file "proto"))
   :in-order-to ((test-op (test-op "protobuf-backend-cl-protobufs/tests"))))
 
 (defsystem "protobuf-backend-cl-protobufs/tests"
@@ -17,7 +19,8 @@
   :pathname "tests"
   :serial t
   :components ((:file "package")
-               (:file "backend-test"))
+               (:file "backend-test")
+               (:file "proto-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

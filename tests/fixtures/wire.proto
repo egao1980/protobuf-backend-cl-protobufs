@@ -1,0 +1,45 @@
+syntax = "proto3";
+package wire.v1;
+
+import "google/protobuf/timestamp.proto";
+import "common.proto";
+
+enum Kind { KIND_UNSPECIFIED = 0; KIND_A = 1; KIND_B = 2; }
+
+message Scalars {
+  double d = 1;
+  float f = 2;
+  int32 i32 = 3;
+  int64 i64 = 4;
+  uint32 u32 = 5;
+  uint64 u64 = 6;
+  sint32 s32 = 7;
+  sint64 s64 = 8;
+  fixed32 fx32 = 9;
+  fixed64 fx64 = 10;
+  sfixed32 sfx32 = 11;
+  sfixed64 sfx64 = 12;
+  bool b = 13;
+  string s = 14;
+  bytes raw = 15;
+}
+
+message Doc {
+  message Line { string sku = 1; int32 qty = 2; }
+  string title = 1;
+  repeated sint32 deltas = 2;
+  repeated double weights = 3 [packed = false];
+  Kind kind = 4;
+  repeated Kind kinds = 5;
+  repeated Line lines = 6;
+  map<string, int64> counts = 7;
+  map<int32, Line> by_id = 8;
+  oneof choice {
+    string name = 9;
+    int64 code = 10;
+  }
+  google.protobuf.Timestamp at = 11;
+  optional int32 maybe = 12;
+  common.Tag tag = 13;
+  Scalars scalars = 14;
+}
