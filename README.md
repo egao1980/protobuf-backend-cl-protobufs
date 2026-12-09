@@ -14,8 +14,22 @@ over the workspace fork [`egao1980/cl-protobufs`](https://github.com/egao1980/cl
 Loading the system sets `*protobuf-backend*` and registers serdes `:protobuf`
 and `:wkt`. `:wkt` is JSON-shaped Lisp as `google.protobuf.Value`
 (`lisp-to-wkt` / `encode-wkt`). Stream encode uses the same uint32-BE length
-prefix as `:protobuf`. `load-schema` loads generated `.lisp` / ASDF systems —
-it does not run protoc.
+prefix as `:protobuf`. `load-schema` loads `.proto` files directly (0.4.0), or
+generated `.lisp` / ASDF systems. It never runs protoc.
+
+## `.proto` without protoc (0.4.0)
+
+```lisp
+(protobuf-protocol:load-schema #p"protos/doc.proto" :import-paths '(#p"protos/"))
+;; => (CL-PROTOBUFS.COMMON::TAG CL-PROTOBUFS.WIRE.V1::DOC CL-PROTOBUFS.WIRE.V1::DOC.LINE …)
+(protobuf-protocol:encode-message (cl-protobufs.wire.v1:make-doc :title "x"))
+```
+
+- [schema-protocol-proto](https://github.com/egao1980/schema-protocol-proto) parses the file and its imports; this backend evaluates the same `define-schema` / `define-enum` / `define-message` / `define-map` / `define-oneof` forms the protoc plugin writes. Names follow the plugin: package `CL-PROTOBUFS.<PROTO.PACKAGE>`, `Place.LatLng` → `PLACE.LAT-LNG`, `lat_e7` → `LAT-E7`, `COLOR_RED` → `:COLOR-RED`; constructors and accessors as generated code (`make-doc`, `doc.title`, `doc.counts-gethash`).
+- Covered: all scalars, enums (proto2 defaults), nested types, repeated (packed or not), maps, oneofs, proto2 groups and defaults, extension ranges, imports, well-known types. Not yet: `extend` fields and services.
+- Tests compare with Python protobuf (`tools/wire_golden.py` writes the golden bytes).
+- Reloading a changed `.proto` redefines message structures: the error offers the Lisp's restart (`continue` on SBCL).
+- cl-protobufs writes oneof members after the other fields (valid wire; Python writes field-number order).
 
 `decode-octets octets class :start s :end e` decodes `octets[s, e)` in place
 (`deserialize-from-bytes` with bounds). A non-simple octet vector, such as an
@@ -33,7 +47,6 @@ sbcl --load scripts/run-tests.lisp
 ```
 
 Pin with `CL_PROTOBUFS_VERSION` (default `2.0-rc2`; `:latest` extracts 0 files).
-`load-schema` still rejects `.proto`.
 
 CI: canned [`cl-repository`](https://github.com/egao1980/cl-repository) (`test-system.yml` / `setup-client` + `ci`). Deps from `ghcr.io/egao1980/cl-systems`.
 
