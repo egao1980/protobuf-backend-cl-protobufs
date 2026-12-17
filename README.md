@@ -32,6 +32,8 @@ generated `.lisp` / ASDF systems. It never runs protoc.
 - Tests compare with Python protobuf (`tools/wire_golden.py` writes the golden bytes).
 - Reloading a changed `.proto` redefines message structures: the error offers the Lisp's restart (`continue` on SBCL).
 - cl-protobufs writes oneof members after the other fields (valid wire; Python writes field-number order).
+- Packages (0.6.0): a `.proto` defines messages only in Lisp packages this backend made. An existing package it did not make (cl-protobufs' own `CL-PROTOBUFS.IMPLEMENTATION` for `package implementation;`, or one from protoc-generated code) signals `protobuf-schema-error`, unless the caller names it in `*define-into-packages*` (a list of package designators, or `t` for any).
+- Errors (0.6.0): every `protobuf-encode-error`, `protobuf-decode-error` and `protobuf-schema-error` the backend signals keeps the original condition in `protobuf-error-cause`.
 
 `decode-octets octets class :start s :end e` decodes `octets[s, e)` in place
 (`deserialize-from-bytes` with bounds). A non-simple octet vector, such as an

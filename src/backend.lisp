@@ -28,7 +28,8 @@
     (protobuf-protocol:protobuf-error (e) (error e))
     (error (e)
       (error 'protobuf-protocol:protobuf-encode-error
-             :message (format nil "~A" e)))))
+             :message (format nil "~A" e)
+             :cause e))))
 
 (defun %simple-octets (octets start end)
   "OCTETS[START, END) as (values simple-octets start end) without copying when
@@ -68,10 +69,12 @@
       (protobuf-protocol:protobuf-error (e) (error e))
       (cl-protobufs:decode-error (e)
         (error 'protobuf-protocol:protobuf-decode-error
-               :message (format nil "~S: ~A" type e)))
+               :message (format nil "~S: ~A" type e)
+               :cause e))
       (error (e)
         (error 'protobuf-protocol:protobuf-decode-error
-               :message (format nil "~A" e))))))
+               :message (format nil "~A" e)
+               :cause e)))))
 
 (defmethod protobuf-protocol:backend-load-schema ((backend cl-protobufs-backend) source &key)
   "Load a compiled schema. SOURCE = .lisp pathname, ASDF system name, or symbol.
@@ -104,7 +107,8 @@
     (protobuf-protocol:protobuf-error (e) (error e))
     (error (e)
       (error 'protobuf-protocol:protobuf-schema-error
-             :message (format nil "~A" e)))))
+             :message (format nil "~A" e)
+             :cause e))))
 
 (eval-when (:load-toplevel :execute)
   (use-cl-protobufs-backend))

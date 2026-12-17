@@ -70,4 +70,4 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("protobuf-backend-cl-protobufs.asd"
-   "sha256:3e8f603d4ad19b2a43be1866f3007897de3b47d791d634f8e98ab9a54a560be2")))
+   "sha256:e1a38c2f938b68277f9b736a4a794a5ae9be5f2891005c7f39a96d4a06a523c0")))

@@ -209,3 +209,29 @@
                  (protobuf-protocol:decode-octets (buf 10 200 1 1 2) 'google:bytes-value)
                (protobuf-protocol:protobuf-decode-error (e) e))))
       (ok (search "Truncated" (protobuf-protocol:protobuf-error-message c))))))
+
+;;; #17: the wrapped conditions keep the original as cause.
+(deftest error-wrappers-keep-cause
+  (flet ((cause (thunk)
+           (handler-case (progn (funcall thunk) :none)
+             (protobuf-protocol:protobuf-error (e) (protobuf-protocol:protobuf-error-cause e)))))
+    (ok (typep (cause (lambda ()
+                        (protobuf-protocol:decode-octets
+                         (make-array 3 :element-type '(unsigned-byte 8)
+                                       :initial-contents '(10 200 1))
+                         'google:bytes-value)))
+               'cl-protobufs:decode-error)
+        "decode")
+    (ok (typep (cause (lambda ()
+                        (protobuf-protocol:decode-message
+                         (make-string-input-stream "x") 'google:bytes-value)))
+               'error)
+        "decode, other error")
+    (ok (typep (cause (lambda () (protobuf-protocol:encode-message 42))) 'error)
+        "encode")
+    (ok (typep (cause (lambda ()
+                        (protobuf-protocol:load-schema
+                         (asdf:system-relative-pathname "protobuf-backend-cl-protobufs"
+                                                        "tests/fixtures/no-such-file.lisp"))))
+               'error)
+        "load-schema")))

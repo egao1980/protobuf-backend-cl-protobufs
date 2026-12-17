@@ -19,9 +19,41 @@
               (string-upcase proto-package)
               (string-upcase (substitute #\- #\_ (pathname-name (pathname (or file "proto"))))))))
 
+(defvar *define-into-packages* nil
+  "Lisp packages a .proto may define messages in although this backend did
+not make them: a list of package designators, or T for any (0.6.0, #17).
+Default NIL: only packages the backend made. A .proto names its Lisp package
+through its proto package, so without this check a schema from outside
+could redefine symbols in an existing package (CL-PROTOBUFS.IMPLEMENTATION
+for `package implementation;`).")
+
+(defvar *made-packages* (make-hash-table :test 'eq)
+  "The Lisp packages this backend made (keys).")
+
 (defun %ensure-lisp-package (proto-package file)
   (let ((name (%lisp-package-name proto-package file)))
-    (or (find-package name) (make-package name :use '()))))
+    (or (find-package name)
+        (let ((package (make-package name :use '())))
+          (setf (gethash package *made-packages*) t)
+          package))))
+
+(defun %target-package (proto-package file)
+  "The Lisp package FILE's messages are defined in: one the backend made
+(made now if missing), or one *DEFINE-INTO-PACKAGES* names. Any other
+existing package signals PROTOBUF-SCHEMA-ERROR."
+  (let* ((name (%lisp-package-name proto-package file))
+         (existing (find-package name)))
+    (cond ((null existing) (%ensure-lisp-package proto-package file))
+          ((or (gethash existing *made-packages*)
+               (eq *define-into-packages* t)
+               (member existing *define-into-packages*
+                       :key (lambda (designator) (find-package designator))))
+           existing)
+          (t (error 'protobuf-protocol:protobuf-schema-error
+                    :message (format nil "~a: Lisp package ~a exists and was not made by ~
+                                         this backend; name it in ~
+                                         *define-into-packages* to define into it"
+                                     file name))))))
 
 (defun %type-home (full)
   "Proto package and file of type FULL (message, enum or well-known)."
@@ -234,7 +266,7 @@ type symbols."
                    (error 'protobuf-protocol:protobuf-schema-error
                           :message (format nil "~a was not parsed" name))))
          (pkg (getf file :package))
-         (package (%ensure-lisp-package pkg name))
+         (package (%target-package pkg name))
          (syntax (getf file :syntax))
          (types (getf file :types))
          (schema (intern (string-upcase (substitute #\- #\_ (pathname-name (pathname name)))) package))

@@ -163,3 +163,50 @@
                (protobuf-protocol:protobuf-schema-error (e) e))))
       (ok (typep c 'protobuf-protocol:protobuf-schema-error))
       (ok (typep (protobuf-protocol:protobuf-error-cause c) 'schema-protocol-proto:proto-schema-error)))))
+
+;;; #17: a .proto defines messages only in Lisp packages the backend made, or
+;;; that the caller names in *DEFINE-INTO-PACKAGES*.
+(defun %fresh-proto-package ()
+  "A proto package name whose Lisp package does not exist yet."
+  (loop for name = (format nil "zzforeign.p~36r" (random (expt 36 8)))
+        unless (find-package (format nil "CL-PROTOBUFS.~:@(~a~)" name))
+          return name))
+
+(defun %probe-proto (proto-package)
+  (format nil "syntax = \"proto3\"; package ~a; message ZzProbe { int32 a = 1; }"
+          proto-package))
+
+(deftest load-proto-refuses-foreign-package
+  (let* ((protobuf-protocol:*protobuf-backend* (protobuf-backend-cl-protobufs:make-cl-protobufs-backend))
+         (proto (%fresh-proto-package))
+         (lisp-name (format nil "CL-PROTOBUFS.~:@(~a~)" proto))
+         (foreign (make-package lisp-name :use '())))
+    (unwind-protect
+         (progn
+           (ok (signals (protobuf-protocol:load-schema (%probe-proto proto))
+                        'protobuf-protocol:protobuf-schema-error)
+               "existing package the backend did not make")
+           (ok (null (find-symbol "ZZ-PROBE" foreign)) "nothing interned there")
+           ;; cl-protobufs' own package: proto package "implementation".
+           (ok (signals (protobuf-protocol:load-schema (%probe-proto "implementation"))
+                        'protobuf-protocol:protobuf-schema-error))
+           (ok (null (find-symbol "ZZ-PROBE" "CL-PROTOBUFS.IMPLEMENTATION")))
+           (let* ((protobuf-backend-cl-protobufs:*define-into-packages* (list lisp-name))
+                  (defined (protobuf-protocol:load-schema (%probe-proto proto))))
+             (ok (equal (list (find-symbol "ZZ-PROBE" foreign)) defined)
+                 "named by the caller")))
+      (delete-package foreign)))
+  (let* ((protobuf-protocol:*protobuf-backend* (protobuf-backend-cl-protobufs:make-cl-protobufs-backend))
+         (proto (%fresh-proto-package))
+         (lisp-name (format nil "CL-PROTOBUFS.~:@(~a~)" proto)))
+    (unwind-protect
+         (progn
+           (ok (= 1 (length (protobuf-protocol:load-schema (%probe-proto proto))))
+               "a new package")
+           (ok (= 1 (length (handler-bind ((error (lambda (e)
+                                                    (declare (ignore e))
+                                                    (let ((r (find-restart 'continue)))
+                                                      (when r (invoke-restart r))))))
+                              (protobuf-protocol:load-schema (%probe-proto proto)))))
+               "its own package again"))
+      (when (find-package lisp-name) (delete-package lisp-name)))))
