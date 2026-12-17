@@ -58,7 +58,7 @@
 
 (deftest wkt-scalars-roundtrip
   (ok (eq :null (protobuf-protocol:decode-wkt (protobuf-protocol:encode-wkt :null))))
-  (ok (eq :null (protobuf-protocol:decode-wkt (protobuf-protocol:encode-wkt nil))))
+  (ok (null (protobuf-protocol:decode-wkt (protobuf-protocol:encode-wkt nil))))
   (ok (eq t (protobuf-protocol:decode-wkt (protobuf-protocol:encode-wkt t))))
   (ok (equal "hi" (protobuf-protocol:decode-wkt (protobuf-protocol:encode-wkt "hi"))))
   (ok (eql 12 (protobuf-protocol:decode-wkt (protobuf-protocol:encode-wkt 12))))

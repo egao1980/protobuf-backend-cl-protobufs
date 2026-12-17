@@ -13,7 +13,9 @@ over the workspace fork [`egao1980/cl-protobufs`](https://github.com/egao1980/cl
 
 Loading the system sets `*protobuf-backend*` and registers serdes `:protobuf`
 and `:wkt`. `:wkt` is JSON-shaped Lisp as `google.protobuf.Value`
-(`lisp-to-wkt` / `encode-wkt`). Stream encode uses the same uint32-BE length
+(`lisp-to-wkt` / `encode-wkt`), mapped as json-protocol maps JSON: `nil`
+(the empty list too) is `false`, `:null` is `NullValue`, `t` is `true`
+(0.5.0; before, `nil` was sent as `NullValue`). Stream encode uses the same uint32-BE length
 prefix as `:protobuf`. `load-schema` loads `.proto` files directly (0.4.0), or
 generated `.lisp` / ASDF systems. It never runs protoc.
 

@@ -77,7 +77,7 @@ Taken from the option itself (oneof member and extension slots have no
 initfunction), converted as schema-protocol-proto does for slot initforms."
   (let ((default (%option f "default")))
     (when default
-      (let ((value (schema-protocol-proto::%default-value default f)))
+      (let ((value (schema-protocol-proto:proto-default-value default f)))
         (if (equal (getf f :scalar) "float") (coerce value 'single-float) value)))))
 
 (defun %field-spec (name f syntax default)

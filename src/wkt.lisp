@@ -1,9 +1,8 @@
 (in-package #:protobuf-backend-cl-protobufs)
 
-;;; JSON-shaped Lisp ↔ google.protobuf.Value. yason's NIL is both JSON null
-;;; and false; we encode NIL as NullValue. Explicit false is not recoverable
-;;; from that representation — same collapse the rest of the stack lives with.
-;;; schema-protocol's :null is NullValue.
+;;; JSON-shaped Lisp ↔ google.protobuf.Value, mapped as json-protocol maps
+;;; JSON: NIL (also the empty list) is false, :NULL is NullValue, T is true.
+;;; Decode gives the same back: bool_value false → NIL, NullValue → :NULL.
 
 (defun %maybe-int (number)
   "WKT numbers are doubles. Integer-valued doubles become integers so AG-UI
@@ -31,7 +30,7 @@
   (cond
     ((typep value 'google:value) value)
     ((eq value :null) (google:make-value :null-value :null-value))
-    ((null value) (google:make-value :null-value :null-value))
+    ((null value) (google:make-value :bool-value nil))
     ((eq value t) (google:make-value :bool-value t))
     ((stringp value) (google:make-value :string-value value))
     ((integerp value) (google:make-value :number-value (float value 1.0d0)))
